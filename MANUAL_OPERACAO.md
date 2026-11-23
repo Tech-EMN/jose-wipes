@@ -1,176 +1,127 @@
-# Manual de Operação — José Wipes Pipeline
+# Manual de Operação — José Wipes Web Video Studio
 
-## O que é isto
+> Rascunho de 23/11/2026 para a plataforma web. Antes de enviar ao cliente, a ATRIA precisa fechar os três pontos marcados com **[CONFIRMAR]**: endereço e credencial de acesso, custo por vídeo nos modelos atuais e quem recarrega os provedores.
 
-Este sistema transforma briefings em texto em vídeos comerciais da marca José Wipes usando inteligência artificial. Você escreve o que quer ("faz um vídeo de grupo de apoio de 30 segundos"), o sistema gera o roteiro, cria as cenas, monta o áudio e entrega o vídeo final pronto.
+Este manual é para quem gera os vídeos. Não exige conhecimento técnico. A parte de instalação, deploy e linha de comando está no `README.md`.
 
-## Critérios de entrega
+## O que a plataforma faz
 
-Um job só termina como `completed` quando:
+Você descreve o anúncio em texto, e a plataforma devolve um vídeo pronto da José Wipes: ela monta o roteiro, gera as cenas, grava a narração, aplica o logo e fecha com o card final da marca. O resultado é um arquivo MP4 que você baixa na própria tela.
 
-- todas as cenas planejadas foram geradas e compostas;
-- narração, embalagem e textos solicitados foram aplicados;
-- o MP4 final possui H.264, áudio AAC, duração válida e a resolução escolhida;
-- a saída vertical em 1080p mede exatamente `1080x1920`;
-- em jobs Higgsfield 1080p, o arquivo bruto do provedor também precisa medir `1080x1920` antes da composição; upscale não é aceito como prova;
-- quando `JW_DRIVE_REQUIRED=true`, o upload para o Google Drive foi concluído.
+## Como entrar
 
-Falha em qualquer etapa obrigatória encerra o job como `failed`. A meta operacional do desafio é concluir cada vídeo em até 20 minutos e comprovar pelo menos 80% de sucesso em uma amostra mínima de 10 jobs.
+1. Abra o endereço da plataforma no navegador. **[CONFIRMAR: endereço do servidor de homologação]**
+2. Informe o usuário e a senha que a ATRIA entregou para você. **[CONFIRMAR: credencial própria do cliente]**
 
-Enquanto a Atria não confirmar se o Drive é obrigatório, `JW_DRIVE_REQUIRED=false` mantém o download pelo Studio como entrega válida. O sistema ainda tenta enviar ao Drive quando ele está configurado; uma falha nesse envio gera aviso, mas preserva o vídeo local.
-
----
+Sem usuário e senha a plataforma não abre. Não compartilhe a credencial fora da equipe.
 
 ## Como gerar um vídeo
 
-### Passo a passo
+1. **Confira o quadro "Conectividade Externa".** Ele mostra se os serviços de que a plataforma depende estão prontos. Enquanto algum estiver com problema, o botão de envio fica bloqueado. Se o bloqueio durar mais que alguns minutos, peça suporte.
+2. **Envie as referências visuais** (opcional, mas melhora o resultado):
+   - **Embalagem do produto:** PNG sem fundo. Deixe marcada a opção de enviar a embalagem como referência para a IA de vídeo.
+   - **Logo da marca:** deixe marcada a opção de aplicar o logo como marca d'água.
+   - **Cores da marca:** uma imagem com a paleta, usada como contexto.
+   - Cada arquivo precisa ser uma imagem de até 10 MB.
+3. **Escolha resolução, orientação e duração.** Resolução 720p ou 1080p, orientação vertical ou horizontal, duração de 10, 30 ou 60 segundos. Para Reels, TikTok e Shorts use vertical em 1080p.
+4. **Escreva o prompt do anúncio.** Veja as dicas na seção seguinte.
+5. **Anexe um roteiro em PDF**, se já tiver um (até 10 MB). A plataforma segue o roteiro enviado.
+6. **Escolha a qualidade da IA de vídeo.** São três níveis, explicados mais abaixo.
+7. **Clique em "Gerar vídeo".** O quadro "Status do Job" mostra o andamento: planejamento, geração das cenas e das narrações, composição e, quando configurado, envio ao Google Drive. Pode deixar a aba aberta e fazer outra coisa.
+8. **Baixe o vídeo.** Quando terminar, aparecem a prévia e o botão "Baixar vídeo final". Se o Google Drive estiver ligado, aparece também "Abrir no Google Drive".
 
-1. Abra o terminal
-2. Entre na pasta do projeto e ative o ambiente:
-   ```bash
-   cd ~/jose-wipes-pipeline
-   source .venv/bin/activate       # Linux/Mac
-   source .venv/Scripts/activate   # Windows
-   ```
-3. Rode o comando com seu briefing:
-   ```bash
-   python scripts/pipeline.py "Seu briefing aqui"
-   ```
-   A linha de comando usa exatamente o mesmo caminho da web (moderação, planejamento e renderização). As opções equivalem aos campos do formulário:
-   - `--duracao 10|30|60` (padrão 30)
-   - `--modelo seedance_1_5_pro|kling_3_0|veo_3_1|sora_2|sora_2_pro` (padrão `seedance_1_5_pro`)
-   - `--resolucao 720p|1080p` (padrão 1080p) e `--orientacao vertical|horizontal` (padrão vertical)
-   - `--pdf roteiro.pdf` para enviar um roteiro, `--sem-logo` e `--sem-referencia-produto`
-   - `--plano output/web_jobs/<job_id>/plano_web.json` para refazer um vídeo com um plano já aprovado, sem chamar o planejador
-   - `--retomar <job_id>` para tentar de novo um job que falhou, a partir da etapa em que parou
-4. Aguarde a conclusão, com meta máxima de 20 minutos; o progresso aparece no terminal
-5. O vídeo final estará em `output/web_jobs/<job_id>/final/`, aparece na lista de jobs da web e, quando configurado, no Google Drive
+Os pedidos entram em fila e são feitos um de cada vez.
 
-### 4 exemplos prontos para copiar/colar
-
-**Grupo de Apoio (30s):**
-```bash
-python scripts/pipeline.py "Vídeo de 30 segundos estilo grupo de apoio. João confessa que usou papel, grupo reage chocado, líder revela José Wipes. Para Instagram Reels."
-```
-
-**Product Demo Premium (10s):**
-```bash
-python scripts/pipeline.py --duracao 10 "Vídeo de 10 segundos mostrando o produto em close, estilo premium, iluminação dramática. Narração curta. Para Instagram."
-```
-
-**Documentário (30s):**
-```bash
-python scripts/pipeline.py "Documentário de 30 segundos sobre banheiro de estádio. Narração dramática estilo documentário. Para TikTok."
-```
-
-**Briefing livre:**
-```bash
-python scripts/pipeline.py "Faz algo engraçado sobre banheiro de aeroporto"
-```
-
----
-
-## Dicas para briefings melhores
+## Como escrever um bom briefing
 
 | Informação | Por que ajuda | Exemplo |
 |---|---|---|
 | Formato | Define o estilo visual | "estilo grupo de apoio" |
-| Duração | Controla número de cenas | "30 segundos" |
-| Plataforma | Otimiza formato | "para Instagram Reels" |
-| Cenário | Detalha o ambiente | "no banheiro de estádio" |
-| Ação | O que acontece | "João confessa, grupo reage" |
+| Plataforma | Ajusta o ritmo | "para Instagram Reels" |
+| Cenário | Detalha o ambiente | "no banheiro de um estádio" |
+| Ação | Diz o que acontece | "João confessa, o grupo reage" |
 | Tom | Ajusta o humor | "paródia séria, sem pastelão" |
 
----
+Exemplo pronto para copiar:
 
-## O que NÃO precisa dizer
+> Vídeo estilo grupo de apoio. João confessa que usou papel, o grupo reage chocado e o líder revela José Wipes. Para Instagram Reels.
 
-O sistema já sabe pelo brandbook:
+### O que não precisa dizer
 
-- Formato 9:16 vertical (sempre)
-- Paleta preto e branco para marca
-- Não mostrar uso real do produto
-- Incluir card final com logo e tagline
-- Tom de humor seco e inteligente
-- Descrever o produto corretamente
-- Nomes e personalidades dos personagens
+A plataforma já conhece o brandbook da marca:
 
----
+- paleta preto e branco da identidade;
+- tom de humor seco e inteligente;
+- card final com logo e slogan;
+- descrição correta do produto e da embalagem;
+- nomes e perfis dos personagens do grupo de apoio;
+- a regra de nunca mostrar o uso real do produto.
 
-## Onde ficam os arquivos
+## Níveis de qualidade
 
-| Pasta | Conteúdo |
-|---|---|
-| `output/final/` | Vídeos finais prontos (.mp4) e planos (.json) |
-| `output/cenas/` | Cenas individuais (temporárias) |
-| `config/` | Brandbook, prompts, vozes |
-| `logs/` | Logs de geração por dia |
-| `.env` | Chaves de API (NÃO compartilhar!) |
-
----
-
-## Problemas comuns e soluções
-
-### 1. "API key não configurada"
-- Edite o arquivo `.env` na raiz do projeto
-- Substitua os placeholders pelas chaves reais
-- Rode `python scripts/health_check.py` para verificar
-
-### 2. "FFmpeg não encontrado"
-- Instale FFmpeg: https://ffmpeg.org/download.html
-- No Windows: baixe, extraia e adicione ao PATH
-- Verifique: `ffmpeg -version`
-
-### 3. "Cena falhou na geração"
-- Pode ser limite de API ou modelo ocupado
-- O job falha sem publicar um vídeo parcial
-- Falhas de rede durante o polling do Higgsfield consultam novamente o mesmo `request_id`, sem criar uma geração duplicada
-- Tente novamente em alguns minutos com o botão "Tentar de novo" no Studio (ou `python scripts/pipeline.py --retomar <job_id>`)
-- A nova tentativa não refaz o que já deu certo: o plano é reaproveitado, cenas e narrações já geradas não são cobradas de novo e, se só o envio ao Drive falhou, apenas ele é repetido
-- O andamento de cada etapa (planejar, gerar mídias, compor, publicar) fica em `output/web_jobs/<job_id>/etapas_render.json`
-
-### 4. "JSON inválido do planner"
-- Raro, mas pode acontecer
-- Rode novamente — o resultado é diferente a cada vez
-- Se persistir, simplifique o briefing
-
----
-
-## Custos mensais estimados
-
-| Serviço | Custo | Uso |
+| Nível na tela | Modelo de vídeo | Quando usar |
 |---|---|---|
-| Higgsfield | US$ 9-119/mês | Geração de vídeo/imagem |
-| ElevenLabs | US$ 22/mês | Vozes e áudio |
-| OpenAI | Variável por uso | Planejamento de briefings e tiers Sora |
-| Google Cloud | Grátis (uso baixo) | Storage no Drive |
-| **Total** | **~US$ 50-190/mês** | |
+| Kling 3.0 Std — Padrão | Kling 3.0 Std. Em 1080p, o nível usa o Kling 3.0 Pro | Testes e vídeos do dia a dia |
+| Kling 3.0 — Realista | Kling 3.0 Pro | Cenas com pessoas, quando o realismo importa |
+| Wan 3.0 Prime — Profissional | Wan 3.0 Prime, 1080p nativo | Peças principais de campanha |
 
----
+Se o modelo do nível Padrão ou do Profissional estiver fora do ar, a plataforma usa o Kling 3.0 Pro no lugar. A narração é sempre gerada à parte e sincronizada com as cenas.
 
-## Verificar saúde do sistema
+## Quanto custa um vídeo
 
-```bash
-python scripts/health_check.py
-```
+Tabela de valores enviada pela ATRIA em 16/06/2026:
 
-## Google Drive OAuth para uso local
+| Duração | Padrão | Profissional | Realista |
+|---|---|---|---|
+| 10 segundos | R$ 12,90 | R$ 15,90 | R$ 35,90 |
+| 30 segundos | R$ 36,90 | R$ 47,90 | R$ 109,90 |
+| 60 segundos | R$ 74,90 | R$ 95,90 | R$ 219,90 |
 
-Para autorizar uma conta pessoal do Google somente no ambiente local:
+**[CONFIRMAR]** Essa tabela foi calculada com os modelos de junho. Os três níveis foram trocados para os modelos atuais em setembro, e o custo por vídeo ainda não foi medido de novo. Os valores serão atualizados depois da amostra de 10 vídeos.
 
-1. coloque o cliente OAuth em `credentials/google-oauth-client.json` ou ajuste `GOOGLE_OAUTH_CLIENT_FILE`;
-2. execute `python -m scripts.google_drive_auth`;
-3. conclua a autorização no navegador;
-4. preserve o token gerado em `credentials/google-oauth-token.json` ou ajuste `GOOGLE_OAUTH_TOKEN_FILE`.
+O custo é cobrado dos provedores de IA a cada geração. Uma nova tentativa depois de falha não cobra de novo as cenas e narrações que já ficaram prontas.
 
-Os arquivos OAuth e o token não devem ser enviados ao Git. Em Windows, mantenha a pasta `credentials` com acesso restrito ao usuário da aplicação; em sistemas POSIX, o token é gravado com modo `0600`.
+**[CONFIRMAR]** Quem faz a recarga do saldo dos provedores quando ele acaba.
 
-## Deploy em produção no EasyPanel
+## Quanto tempo leva
 
-O fluxo atual usa GitHub Actions e o Deployment Trigger URL do EasyPanel. Consulte `EASYPANEL_DEPLOY.md`.
+A meta é entregar cada vídeo em até 20 minutos a partir do envio. Vídeos de 60 segundos têm mais cenas e ficam mais perto desse limite. Se um pedido passar de 20 minutos sem mudar de etapa, peça suporte informando o identificador do job.
 
-`HOSTINGER_DEPLOY.md`, `docker-compose.hostinger.yml` e `.env.hostinger.example` permanecem apenas como alternativa legada.
+## Quando aparece um erro
 
-## Contato suporte
+Quando a geração falha, a tela mostra o motivo, a etapa em que parou e o botão **"Tentar de novo"**. A nova tentativa continua de onde parou: o roteiro é reaproveitado e o que já foi gerado não é refeito.
 
-ATRIA Corp — equipe responsável pelo pipeline.
+| O que aparece | O que significa | O que fazer |
+|---|---|---|
+| "O envio está bloqueado porque OpenAI, Higgsfield, ElevenLabs ou FFmpeg não estão prontos" | Um dos serviços está fora do ar ou sem credencial | Aguarde alguns minutos e recarregue a página. Se continuar, peça suporte |
+| "A geração não pode prosseguir sem saldo" ou "A conta OpenAI está sem créditos" | Acabou o saldo de um provedor | Peça suporte. Depois da recarga, use "Tentar de novo". A plataforma espera 30 minutos antes de aceitar novo envio ao provedor de vídeo depois de uma falha por saldo |
+| "limitou temporariamente as requisições" ou "está instável no momento" | O provedor está sobrecarregado | Aguarde alguns minutos e clique em "Tentar de novo" |
+| "A Higgsfield bloqueou a geração neste modelo" | O provedor recusou o conteúdo ou o modelo | Reescreva o trecho do briefing que pode ter sido recusado ou troque o nível de qualidade |
+| "Prompt bloqueado" ou "Conteúdo bloqueado pela moderação automática" | O briefing tem conteúdo que a plataforma não aceita | Reescreva o briefing. O bloqueio acontece antes de gastar crédito de vídeo |
+| "Tente novamente em N segundos" | Muitos envios em sequência. O limite é de 5 pedidos por minuto | Aguarde o tempo indicado |
+| "O arquivo precisa ser uma imagem" | A referência enviada não é imagem | Envie PNG ou JPG de até 10 MB |
+| "Falha inesperada durante ..." | Erro que a plataforma não soube classificar | Clique em "Tentar de novo" uma vez. Se repetir, peça suporte |
+
+Um vídeo só é entregue quando está completo. Se uma cena falhar, a plataforma não publica vídeo pela metade.
+
+## Limitações conhecidas
+
+- As durações são fixas: 10, 30 ou 60 segundos.
+- Um pedido é processado por vez. Os demais esperam na fila.
+- A aparência dos personagens pode variar entre cenas do mesmo vídeo.
+- No nível Padrão, a escolha de 1080p muda o modelo usado (Kling 3.0 Pro no lugar do Kling 3.0 Std).
+- A plataforma não mostra o uso real do produto, conteúdo escatológico explícito nem nudez. Briefings que peçam isso são ajustados ou recusados.
+- Os vídeos ficam guardados na plataforma por 30 dias. Baixe o que quiser manter.
+- O envio ao Google Drive é opcional. Se ele falhar, o vídeo continua disponível para download na tela.
+- Uma atualização da plataforma feita durante uma geração pode interromper o pedido. Nesse caso, use "Tentar de novo".
+
+## Como pedir suporte
+
+Escreva no grupo de WhatsApp do projeto com a ATRIA e informe:
+
+1. o identificador do job, que aparece no quadro "Status do Job";
+2. o horário do pedido;
+3. a mensagem de erro, de preferência com um print da tela;
+4. o briefing usado.
+
+Com esses quatro dados a equipe encontra o pedido nos registros sem precisar perguntar de novo.
