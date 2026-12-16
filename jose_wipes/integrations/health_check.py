@@ -1,5 +1,6 @@
 """Diagnostico rapido do sistema - nao gasta creditos de API."""
 
+import logging
 import shutil
 import subprocess
 import sys
@@ -113,6 +114,33 @@ def check_elevenlabs():
         return True, f"{len(voices)} vozes disponiveis"
     except Exception as e:
         return False, f"Erro: {e}"
+
+
+def check_elevenlabs_quota():
+    """Saldo de caracteres da ElevenLabs.
+
+    Retorna ``(usados, limite, renovacao_unix)`` ou ``None`` quando o saldo nao
+    pode ser lido (chave ausente, chave sem permissao ``user_read`` ou falha de
+    rede). ``None`` nunca bloqueia o envio: o check de autenticacao ja cobre a
+    indisponibilidade da API.
+    """
+
+    if not ELEVENLABS_API_KEY or ELEVENLABS_API_KEY.startswith("your_"):
+        return None
+    try:
+        from elevenlabs.client import ElevenLabs
+
+        client = ElevenLabs(api_key=ELEVENLABS_API_KEY)
+        subscription = client.user.subscription.get()
+        used = int(subscription.character_count)
+        limit = int(subscription.character_limit)
+        reset_unix = getattr(subscription, "next_character_count_reset_unix", None)
+        return used, limit, int(reset_unix) if reset_unix else None
+    except Exception as e:
+        logging.getLogger(__name__).warning(
+            "Nao foi possivel ler o saldo da ElevenLabs: %s", e
+        )
+        return None
 
 
 def check_openai():

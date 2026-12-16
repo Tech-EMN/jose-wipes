@@ -13,6 +13,7 @@ from pathlib import Path
 from jose_wipes.config import OUTPUT_DIR
 from jose_wipes.integrations.health_check import (
     check_elevenlabs,
+    check_elevenlabs_quota,
     check_ffmpeg,
     check_higgsfield,
     check_openai,
@@ -32,10 +33,25 @@ HIGGSFIELD_CREDIT_BLOCK_SECONDS = max(
     int(os.getenv("JW_HIGGSFIELD_CREDIT_BLOCK_SECONDS", "1800")),
 )
 
-_probe_cache: tuple[
-    float,
-    tuple[tuple[bool, str], tuple[bool, str], tuple[bool, str], tuple[bool, str]],
-] | None = None
+# Abaixo deste saldo o envio é bloqueado; abaixo do aviso o painel alerta.
+ELEVENLABS_MIN_CHARACTERS = max(
+    0,
+    int(os.getenv("JW_ELEVENLABS_MIN_CHARACTERS", "1000")),
+)
+ELEVENLABS_LOW_CHARACTERS = max(
+    0,
+    int(os.getenv("JW_ELEVENLABS_LOW_CHARACTERS", "10000")),
+)
+
+ProviderProbes = tuple[
+    tuple[bool, str],
+    tuple[bool, str],
+    tuple[bool, str],
+    tuple[bool, str],
+    tuple[int, int, int | None] | None,
+]
+
+_probe_cache: tuple[float, ProviderProbes] | None = None
 _probe_cache_lock = threading.Lock()
 
 
@@ -113,26 +129,44 @@ def _latest_higgsfield_credit_failure(
     return None
 
 
-def _run_provider_probes() -> tuple[
-    tuple[bool, str],
-    tuple[bool, str],
-    tuple[bool, str],
-    tuple[bool, str],
-]:
+def _run_provider_probes() -> ProviderProbes:
+    eleven = check_elevenlabs()
     return (
         check_ffmpeg(),
         check_openai(),
         check_higgsfield(),
-        check_elevenlabs(),
+        eleven,
+        check_elevenlabs_quota() if eleven[0] else None,
     )
 
 
-def _provider_probes(*, use_cache: bool) -> tuple[
-    tuple[bool, str],
-    tuple[bool, str],
-    tuple[bool, str],
-    tuple[bool, str],
-]:
+def _elevenlabs_balance(
+    quota: tuple[int, int, int | None] | None,
+    *,
+    min_characters: int = ELEVENLABS_MIN_CHARACTERS,
+    low_characters: int = ELEVENLABS_LOW_CHARACTERS,
+) -> tuple[bool, str | None, str | None]:
+    """Return (blocks_submit, reason, message suffix) for the ElevenLabs balance."""
+
+    if quota is None:
+        return False, None, None
+    used, limit, reset_unix = quota
+    remaining = max(0, limit - used)
+    renewal = ""
+    if reset_unix:
+        renewal_date = datetime.fromtimestamp(reset_unix, timezone.utc).strftime("%d/%m/%Y")
+        renewal = f"; renova em {renewal_date}"
+    summary = f"{remaining:,} de {limit:,} caracteres restantes{renewal}".replace(",", ".")
+    if remaining < min_characters:
+        logger.warning("ElevenLabs sem saldo para narrar: %s", summary)
+        return True, "insufficient_credits", f"Saldo insuficiente na ElevenLabs: {summary}."
+    if remaining < low_characters:
+        logger.warning("ElevenLabs com saldo baixo: %s", summary)
+        return False, "low_balance", f"Saldo baixo na ElevenLabs: {summary}."
+    return False, "balance_ok", f"Saldo: {summary}."
+
+
+def _provider_probes(*, use_cache: bool) -> ProviderProbes:
     global _probe_cache
 
     if not use_cache or EXTERNAL_HEALTH_CACHE_SECONDS <= 0:
@@ -161,6 +195,7 @@ def probe_external_health(
         (openai_ok, openai_message),
         (higgs_ok, higgs_message),
         (eleven_ok, eleven_message),
+        eleven_quota,
     ) = _provider_probes(use_cache=use_cached_probes)
 
     higgs_reason = None
@@ -182,6 +217,14 @@ def probe_external_health(
     if not eleven_ok:
         logger.warning("ElevenLabs health check failed: %s", eleven_message)
         eleven_message = "ElevenLabs indisponivel; consulte os logs do servidor."
+
+    eleven_reason = None
+    if eleven_ok:
+        eleven_blocks, eleven_reason, balance_message = _elevenlabs_balance(eleven_quota)
+        if balance_message:
+            eleven_message = f"{eleven_message}. {balance_message}"
+        if eleven_blocks:
+            eleven_ok = False
 
     credit_failure = _latest_higgsfield_credit_failure(
         jobs_dir or OUTPUT_DIR / "web_jobs"
@@ -216,6 +259,7 @@ def probe_external_health(
             ok=eleven_ok,
             status="ok" if eleven_ok else "error",
             message=eleven_message,
+            reason=eleven_reason,
         ),
     }
 
