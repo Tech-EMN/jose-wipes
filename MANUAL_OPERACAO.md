@@ -83,6 +83,8 @@ O custo é cobrado dos provedores de IA a cada geração. Uma nova tentativa dep
 
 **[CONFIRMAR]** Quem faz a recarga do saldo dos provedores quando ele acaba.
 
+O painel de saúde mostra o saldo de caracteres da ElevenLabs. Abaixo de 10.000 caracteres aparece o aviso de saldo baixo, e abaixo de 1.000 o envio de novos pedidos fica bloqueado até a recarga. Os dois limites mudam nas variáveis `JW_ELEVENLABS_LOW_CHARACTERS` e `JW_ELEVENLABS_MIN_CHARACTERS`. A Higgsfield e a OpenAI não informam saldo pela API: a falta de créditos na Higgsfield só é detectada quando um pedido falha por isso, e o envio fica bloqueado por 30 minutos depois dessa falha.
+
 ## Quanto tempo leva
 
 A meta é entregar cada vídeo em até 20 minutos a partir do envio. Vídeos de 60 segundos têm mais cenas e ficam mais perto desse limite. Se um pedido passar de 20 minutos sem mudar de etapa, peça suporte informando o identificador do job.

@@ -335,3 +335,79 @@ def test_naive_job_timestamp_is_interpreted_as_utc(tmp_path) -> None:
     )
 
     assert timestamp == datetime(2026, 8, 25, 12, tzinfo=timezone.utc).timestamp()
+
+
+def _probe_with_elevenlabs_quota(quota):
+    with patch(
+        "jose_wipes.integrations.external_health.check_ffmpeg",
+        return_value=(True, "ok"),
+    ), patch(
+        "jose_wipes.integrations.external_health.check_openai",
+        return_value=(True, "ok"),
+    ), patch(
+        "jose_wipes.integrations.external_health.check_higgsfield",
+        return_value=(True, "ok"),
+    ), patch(
+        "jose_wipes.integrations.external_health.check_elevenlabs",
+        return_value=(True, "3 vozes disponiveis"),
+    ), patch(
+        "jose_wipes.integrations.external_health.check_elevenlabs_quota",
+        return_value=quota,
+    ):
+        return probe_external_health()
+
+
+def test_elevenlabs_without_balance_blocks_submission() -> None:
+    health = _probe_with_elevenlabs_quota((99_500, 100_000, 1_800_000_000))
+
+    elevenlabs = health.services["elevenlabs"]
+    assert health.ready_for_submit is False
+    assert elevenlabs.ok is False
+    assert elevenlabs.reason == "insufficient_credits"
+    assert "500 de 100.000 caracteres restantes" in elevenlabs.message
+
+
+def test_elevenlabs_low_balance_warns_without_blocking() -> None:
+    health = _probe_with_elevenlabs_quota((95_000, 100_000, None))
+
+    elevenlabs = health.services["elevenlabs"]
+    assert health.ready_for_submit is True
+    assert elevenlabs.ok is True
+    assert elevenlabs.reason == "low_balance"
+    assert "Saldo baixo na ElevenLabs" in elevenlabs.message
+
+
+def test_elevenlabs_unknown_balance_does_not_block() -> None:
+    health = _probe_with_elevenlabs_quota(None)
+
+    elevenlabs = health.services["elevenlabs"]
+    assert health.ready_for_submit is True
+    assert elevenlabs.ok is True
+    assert elevenlabs.reason is None
+
+
+def test_check_elevenlabs_quota_reads_subscription(monkeypatch) -> None:
+    from jose_wipes.integrations import health_check
+
+    subscription = SimpleNamespace(
+        character_count=1_200,
+        character_limit=30_000,
+        next_character_count_reset_unix=1_800_000_000,
+    )
+    client = MagicMock()
+    client.user.subscription.get.return_value = subscription
+    monkeypatch.setattr(health_check, "ELEVENLABS_API_KEY", "sk_test")
+
+    with patch("elevenlabs.client.ElevenLabs", return_value=client):
+        assert health_check.check_elevenlabs_quota() == (1_200, 30_000, 1_800_000_000)
+
+
+def test_check_elevenlabs_quota_returns_none_on_error(monkeypatch) -> None:
+    from jose_wipes.integrations import health_check
+
+    client = MagicMock()
+    client.user.subscription.get.side_effect = RuntimeError("missing_permissions")
+    monkeypatch.setattr(health_check, "ELEVENLABS_API_KEY", "sk_test")
+
+    with patch("elevenlabs.client.ElevenLabs", return_value=client):
+        assert health_check.check_elevenlabs_quota() is None
